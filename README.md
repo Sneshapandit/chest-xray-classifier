@@ -1,113 +1,64 @@
 # Chest X-Ray Lung Disease Classifier
 
-Multi-class chest X-ray disease classification using ResNet50 and DenseNet121.
+Classifies chest X-rays as COVID-19, normal, pleural effusion, pneumonia or tuberculosis, using transfer learning with ResNet50 and DenseNet121.
 
-Classes:
-- covid19
-- pneumonia
-- tuberculosis
-- pleural_effusion
-- normal
+This is the code for the research paper *Next-Generation Diagnosis: Using AI for Early Lung Disease Detection*.
 
-## Project Structure
+> **Research use only.** This is not a medical device and must not be used for diagnosis.
 
-- `README.md`
-- `requirements.txt`
-- `run_all.py`
-- `src/train/`
-  - `run_resnet_train.py`
-  - `run_densenet_train.py`
-- `src/inference/`
-  - `run_resnet_single.py`
-  - `run_densenet_single.py`
-  - `run_batch_inference.py`
-- Root scripts (kept for compatibility):
-  - `RESNET50_TRAIN.py`
-  - `DENSENET121_TRAIN.py`
-  - `RESNET50_SINGLEIMAGE.py`
-  - `DENSENET121_SINGLEIMAGE`
+## How it works
 
-Data and model artifacts are expected under:
-- `data/raw/pre2kpro/<class_name>/...`
-- `data/processed/...`
-- `data/processed/densenet/...`
-
-## Environment Setup (Windows)
-
-### CMD
-```bat
-cd /d "D:\BE Project\New"
-.\.venv\Scripts\activate.bat
-python --version
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+```text
+X-ray -> CNN features -> PCA (100 components) -> Dense classifier -> Label and confidence
 ```
 
-### PowerShell
-```powershell
-cd "D:\BE Project\New"
-.\.venv\Scripts\Activate.ps1
-python --version
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+- **ResNet50:** trains a new head first, then fine-tunes the last 30 layers, with image augmentation.
+- **DenseNet121:** used as a fixed feature extractor with ImageNet weights.
+- **Evaluation:** 20% of images are held out for testing. A separate validation split controls early stopping.
+- **Class imbalance:** handled with class weights.
+
+## Structure
+
+```text
+app.py                Streamlit app for single images
+src/config.py         Classes, paths and model settings
+src/train.py          Training, evaluation and confusion matrix
+src/predict.py        Prediction for one image or a folder
+dataset_labels.csv    File list for the covid19, normal, pneumonia and tuberculosis classes
 ```
 
-## Run Training
+## Setup
 
-### ResNet
-```bat
-python src/train/run_resnet_train.py
+```bash
+python -m venv .venv
+.venv\Scripts\activate          # Windows
+source .venv/bin/activate       # macOS or Linux
+pip install -r requirements.txt
 ```
 
-### DenseNet
-```bat
-python src/train/run_densenet_train.py
+Put the images in one folder per class. The images and trained models are not stored in this repository.
+
+```text
+data/raw/pre2kpro/
+  covid19/  normal/  pleural_effusion/  pneumonia/  tuberculosis/
 ```
 
-## Run Single-Image Inference
+## Usage
 
-### ResNet
-```bat
-python src/inference/run_resnet_single.py
+```bash
+python -m src.train --model both
+python -m src.predict path/to/images --model both --output outputs/predictions.csv
+streamlit run app.py
 ```
 
-### DenseNet
-```bat
-python src/inference/run_densenet_single.py
-```
+Training prints a classification report and saves a confusion matrix to `outputs/`.
 
-## Run Batch Inference
+## Limitations
 
-Run both models on a folder:
-```bat
-python src/inference/run_batch_inference.py --model both --input data/raw/pre2kpro/covid19
-```
+- The images come from different sources, so a model can learn differences between sources as well as signs of disease.
+- The split is by image, not by patient.
+- Results have not been checked on data from other hospitals.
 
-Limit to first 15 images per model:
-```bat
-python src/inference/run_batch_inference.py --model both --input data/raw/pre2kpro/covid19 --max-images 15 --output outputs/predictions/both_15.csv
-```
+## Tools
 
-## One-Command Orchestration
-
-Inference only:
-```bat
-python run_all.py --train none --infer-model both --input data/raw/pre2kpro/covid19
-```
-
-Train ResNet + inference:
-```bat
-python run_all.py --train resnet --infer-model resnet --input data/raw/pre2kpro/covid19
-```
-
-Train both + inference:
-```bat
-python run_all.py --train both --infer-model both --input data/raw/pre2kpro/covid19 --output outputs/predictions/final_batch.csv
-```
-
-## Notes
-
-- DenseNet and ResNet pipelines are both supported.
-- Batch runner writes CSV with columns: `model,image,prediction,status,error`.
-- `.gitignore` excludes virtual env, raw data, model binaries, and generated outputs.
-
+Python, TensorFlow/Keras, scikit-learn, Streamlit
