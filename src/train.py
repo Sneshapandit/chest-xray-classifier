@@ -3,8 +3,10 @@
 Example: python -m src.train --model resnet
 """
 import argparse
+import hashlib
 import logging
 import pickle
+import re
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -12,7 +14,7 @@ import seaborn as sns
 import tensorflow as tf
 from sklearn.decomposition import PCA
 from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import StratifiedGroupKFold
 from sklearn.utils.class_weight import compute_class_weight
 
 from src.config import (
@@ -22,8 +24,16 @@ from src.config import (
 layers = tf.keras.layers
 
 
+def source_id(path):
+    """Identify the patient or original X-ray, so that copies of it stay in one split."""
+    name = re.sub(r"_(preprocessed|\d+)$", "", path.stem)
+    patient = re.match(r"(\d{8})_\d{3}_png", name)
+    return patient.group(1) if patient else name
+
+
 def load_dataset(data_dir):
-    images, labels = [], []
+    images, labels, groups = [], [], []
+    seen = {}
     for index, class_name in enumerate(CLASSES):
         class_dir = data_dir / class_name
         if not class_dir.is_dir():
@@ -34,11 +44,18 @@ def load_dataset(data_dir):
             try:
                 images.append(load_image(path))
                 labels.append(index)
+                file_hash = hashlib.md5(path.read_bytes()).hexdigest()
+                groups.append(seen.setdefault(file_hash, f"{class_name}/{source_id(path)}"))
             except OSError as error:
                 logging.warning("Skipping %s: %s", path, error)
     if not images:
         raise SystemExit(f"No images found in {data_dir}")
-    return np.array(images, dtype="float32"), np.array(labels)
+    return np.array(images, dtype="float32"), np.array(labels), np.array(groups)
+
+
+def split_by_source(labels, groups, folds):
+    splitter = StratifiedGroupKFold(n_splits=folds, shuffle=True, random_state=SEED)
+    return next(splitter.split(labels, labels, groups))
 
 
 def class_weights(y):
@@ -105,18 +122,18 @@ def save_confusion_matrix(y_true, y_pred, name, path):
     plt.close()
 
 
-def train(model_key, images, labels, weights="imagenet", tune_epochs=(8, 18), epochs=40):
+def train(model_key, images, labels, groups, weights="imagenet", tune_epochs=(8, 18), epochs=40):
     config = BACKBONES[model_key]
     preprocess = config["preprocess"]
     artifact_dir = config["artifact_dir"]
     artifact_dir.mkdir(parents=True, exist_ok=True)
 
-    X_rest, X_test, y_rest, y_test = train_test_split(
-        images, labels, test_size=0.2, random_state=SEED, stratify=labels
-    )
-    X_train, X_val, y_train, y_val = train_test_split(
-        X_rest, y_rest, test_size=0.1, random_state=SEED, stratify=y_rest
-    )
+    rest, test = split_by_source(labels, groups, folds=5)
+    train_index, val_index = split_by_source(labels[rest], groups[rest], folds=10)
+    train_index, val_index = rest[train_index], rest[val_index]
+    X_train, y_train = images[train_index], labels[train_index]
+    X_val, y_val = images[val_index], labels[val_index]
+    X_test, y_test = images[test], labels[test]
 
     base = config["build"](weights=weights, include_top=False, input_shape=(*IMAGE_SIZE, 3))
     if config["fine_tune"]:
@@ -156,9 +173,9 @@ def main():
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     tf.keras.utils.set_random_seed(SEED)
-    images, labels = load_dataset(RAW_DIR)
+    images, labels, groups = load_dataset(RAW_DIR)
     for model_key in BACKBONES if args.model == "both" else [args.model]:
-        train(model_key, images, labels)
+        train(model_key, images, labels, groups)
 
 
 if __name__ == "__main__":
