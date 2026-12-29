@@ -6,6 +6,8 @@ This project builds on our paper [*Next-Generation Diagnosis: Using AI for Early
 
 > **Research use only.** This is not a medical device and must not be used for diagnosis.
 
+> **Newer version:** the results below come from one dataset, and scores like that can drop on X-rays from a new hospital. [TB X-ray Screening](https://github.com/Sneshapandit/tb-xray-screening) is a follow-up that focuses on tuberculosis and is tested on a hospital it had never seen.
+
 ## How it works
 
 ```text
